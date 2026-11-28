@@ -45,6 +45,11 @@ app.add_middleware(
 app.include_router(api_router)
 
 
+@app.get("/")
+async def root():
+    return {"status": "UP", "service": "recruitx-ai-service", "health": "/health"}
+
+
 @app.get("/health")
 async def health_check():
     vector_service = get_vector_service()

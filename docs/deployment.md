@@ -1,23 +1,43 @@
-# RecruitX AI – Deployment Guide
+# RecruitX AI – Free-Tier Production Deployment Guide
 
-## Recommended Production Architecture
+This guide deploys **RecruitX AI** across 100% free cloud tiers (no credit card required):
 
-| Component | Recommended Hosting | Notes |
-|---|---|---|
-| Frontend (`frontend/`) | **Vercel** or **Netlify** | Set `VITE_API_BASE_URL` to your Spring Boot HTTPS API URL (`https://api.yourdomain.com/api`). |
-| Spring Boot Backend (`backend/`) | **Render**, **Railway**, or **AWS ECS/EC2** | Build with `mvn clean package -DskipTests` and run `java -jar target/hiresense-backend-1.0.0.jar`. Attach persistent volume for `UPLOAD_DIR` or swap `FileStorageService` to S3/GCS. |
-| MySQL Database | **Railway MySQL**, **Aiven MySQL**, or **AWS RDS** | Use TLS JDBC connection string and strong DB password. |
-| FastAPI AI Microservice (`ai-service/`) | **Render**, **Railway**, or **Docker VM (2+ GB RAM)** | Mount persistent disk at `/app/chroma_data` (`CHROMA_PERSIST_DIRECTORY`) so embeddings survive restarts. Keep service private or enforce `AI_SERVICE_SECRET` over TLS. |
+| Component | Free Hosting | Specs | Notes |
+|---|---|---|---|
+| **Database** | **TiDB Cloud Serverless** (`tidbcloud.com`) | MySQL-compatible, 5 GiB storage | TLS enabled on port `4000` |
+| **AI Service (`ai-service/`)** | **Hugging Face Spaces (Docker)** | 2 vCPU, **16 GB RAM** | Runs `torch` + `all-MiniLM-L6-v2` + ChromaDB comfortably on port `7860` |
+| **Backend (`backend/`)** | **Render Free Web Service (Docker)** | 512 MB RAM | Uses `JAVA_TOOL_OPTIONS` heap limits in `backend/Dockerfile` |
+| **Frontend (`frontend/`)** | **Vercel (Hobby)** | Global CDN + HTTPS | Uses `frontend/vercel.json` for React Router SPA rewrites |
 
-## Environment Checklist for Production
+## Step 1: TiDB Cloud Serverless (MySQL Database)
+1. Create a free cluster on https://tidbcloud.com (Serverless / Starter).
+2. Download or note your host (`gateway01...prod.aws.tidbcloud.com`), port (`4000`), username, and password, and create database `ai_job_db`.
+3. Use `DB_SSL=true` on Spring Boot.
 
-1. **Secrets**:
-   - Generate a random 64-character `JWT_SECRET`.
-   - Generate a random 64-character `AI_SERVICE_SECRET` shared between Spring Boot and FastAPI.
-   - Set `GEMINI_API_KEY` only on the FastAPI AI microservice.
-2. **CORS**:
-   - Set `FRONTEND_URL` on Spring Boot to the exact production frontend domain (e.g., `https://hiresense.vercel.app`).
-3. **Database**:
-   - Set `SEED_DATA_ENABLED=false` in production after initial verification or remove demo accounts.
-4. **Storage**:
-   - Configure persistent disk volume for both `UPLOAD_DIR` (PDFs) and `CHROMA_PERSIST_DIRECTORY` (ChromaDB SQLite/HNSW files).
+## Step 2: Hugging Face Spaces (`ai-service/`)
+1. Create a new **Docker** Space at https://huggingface.co/new-space (`CPU basic · 2 vCPU · 16 GB · FREE`).
+2. Push or upload the contents of `ai-service/` (`Dockerfile`, `requirements.txt`, `app/`) and ensure the Space's `README.md` frontmatter specifies `sdk: docker` and `app_port: 7860`.
+3. Add Space **Variables & Secrets**:
+   - Secret: `GEMINI_API_KEY`
+   - Secret: `AI_SERVICE_SECRET` (random 64-char string)
+   - Variable: `GEMINI_MODEL=gemini-3.5-flash-lite`
+4. Verify `https://<your-hf-space>.hf.space/health` returns `{"status":"UP","gemini_configured":true}`.
+
+## Step 3: Render Free Web Service (`backend/`)
+1. Create a new **Web Service** on https://dashboard.render.com connected to your GitHub repo.
+2. Set **Root Directory** = `backend`, **Language/Runtime** = `Docker`, **Instance Type** = `Free`.
+3. Add Environment Variables:
+   - `DB_HOST`, `DB_PORT=4000`, `DB_NAME=ai_job_db`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSL=true`
+   - `JWT_SECRET` (64-char random secret)
+   - `AI_SERVICE_URL=https://<your-hf-space>.hf.space`
+   - `AI_SERVICE_SECRET` (exact same secret set in Step 2)
+   - `AI_TIMEOUT_SECONDS=90`
+   - `FRONTEND_URL=https://<your-vercel-app>.vercel.app`
+   - `SEED_DATA_ENABLED=true`
+4. Verify `https://<your-render-backend>.onrender.com/actuator/health` returns `{"status":"UP"}`.
+
+## Step 4: Vercel (`frontend/`)
+1. Import your GitHub repo on https://vercel.com/new.
+2. Set **Root Directory** = `frontend`, Framework = `Vite`.
+3. Add Environment Variable: `VITE_API_BASE_URL=https://<your-render-backend>.onrender.com/api`.
+4. Deploy and update `FRONTEND_URL` on Render if your Vercel domain differs.

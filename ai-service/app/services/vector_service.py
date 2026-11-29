@@ -4,7 +4,6 @@ from typing import List
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sentence_transformers import SentenceTransformer
 
 from app.core.config import get_settings
 from app.schemas.models import RetrievedChunk
@@ -18,7 +17,6 @@ class VectorStoreService:
         self.settings = get_settings()
         persist_dir = Path(self.settings.CHROMA_PERSIST_DIRECTORY)
         if not persist_dir.is_absolute():
-            # Resolve relative to ai-service root
             persist_dir = Path(__file__).resolve().parents[2] / persist_dir
         persist_dir.mkdir(parents=True, exist_ok=True)
 
@@ -31,13 +29,40 @@ class VectorStoreService:
             name=self.settings.CHROMA_COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},
         )
-        self._embedder: SentenceTransformer | None = None
+        self._embedder = None
+        self._backend_used = None
 
-    def get_embedder(self) -> SentenceTransformer:
-        if self._embedder is None:
-            logger.info("Loading SentenceTransformer model: %s", self.settings.EMBEDDING_MODEL)
-            self._embedder = SentenceTransformer(self.settings.EMBEDDING_MODEL)
+    def get_embedder(self):
+        if self._embedder is not None:
+            return self._embedder
+
+        backend = (self.settings.EMBEDDING_BACKEND or "auto").lower()
+        if backend in ("auto", "sentence_transformers"):
+            try:
+                from sentence_transformers import SentenceTransformer
+
+                logger.info("Loading SentenceTransformer model: %s", self.settings.EMBEDDING_MODEL)
+                self._embedder = SentenceTransformer(self.settings.EMBEDDING_MODEL)
+                self._backend_used = "sentence_transformers"
+                return self._embedder
+            except ImportError:
+                if backend == "sentence_transformers":
+                    raise
+                logger.info("sentence-transformers not installed; falling back to ChromaDB ONNX all-MiniLM-L6-v2")
+
+        from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+
+        logger.info("Loading ChromaDB ONNX DefaultEmbeddingFunction (all-MiniLM-L6-v2)")
+        self._embedder = DefaultEmbeddingFunction()
+        self._backend_used = "onnx"
         return self._embedder
+
+    def _encode_texts(self, texts: List[str]) -> List[List[float]]:
+        embedder = self.get_embedder()
+        if self._backend_used == "sentence_transformers":
+            return embedder.encode(texts, normalize_embeddings=True).tolist()
+        vectors = embedder(texts)
+        return [v.tolist() if hasattr(v, "tolist") else list(v) for v in vectors]
 
     def index_resume(
         self,
@@ -79,11 +104,8 @@ class VectorStoreService:
         if not chunk_texts:
             return 0
 
-        # Remove any old vectors for this resume_id + candidate_id before upserting
         self.delete_resume_vectors(resume_id=resume_id, candidate_id=candidate_id)
-
-        embedder = self.get_embedder()
-        embeddings = embedder.encode(chunk_texts, normalize_embeddings=True).tolist()
+        embeddings = self._encode_texts(chunk_texts)
 
         self._collection.upsert(
             ids=chunk_ids,
@@ -92,10 +114,11 @@ class VectorStoreService:
             metadatas=chunk_metadatas,
         )
         logger.info(
-            "Indexed %d chunks in ChromaDB for resume_id=%s candidate_id=%s",
+            "Indexed %d chunks in ChromaDB for resume_id=%s candidate_id=%s (backend=%s)",
             len(chunk_texts),
             resume_id,
             candidate_id,
+            self._backend_used,
         )
         return len(chunk_texts)
 
@@ -120,8 +143,7 @@ class VectorStoreService:
             return []
 
         n_results = min(k, existing_count)
-        embedder = self.get_embedder()
-        query_embedding = embedder.encode([query_text], normalize_embeddings=True).tolist()
+        query_embedding = self._encode_texts([query_text])
 
         results = self._collection.query(
             query_embeddings=query_embedding,
@@ -136,7 +158,6 @@ class VectorStoreService:
 
         retrieved: List[RetrievedChunk] = []
         for doc, meta, dist in zip(docs, metas, dists):
-            # Cosine distance in [0, 2]; similarity = 1 - distance
             similarity = max(0.0, min(1.0, 1.0 - float(dist)))
             retrieved.append(
                 RetrievedChunk(
@@ -168,6 +189,7 @@ class VectorStoreService:
             "collection_name": self.settings.CHROMA_COLLECTION_NAME,
             "total_vectors": self._collection.count(),
             "embedding_model": self.settings.EMBEDDING_MODEL,
+            "embedding_backend": self._backend_used or self.settings.EMBEDDING_BACKEND,
         }
 
 

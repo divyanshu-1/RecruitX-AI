@@ -4,25 +4,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root user required by Hugging Face Spaces (uid 1000)
-RUN useradd -m -u 1000 user
-USER user
-ENV HOME=/home/user \
-    PATH="/home/user/.local/bin:$PATH" \
-    PYTHONUNBUFFERED=1 \
-    PORT=7860 \
-    CHROMA_PERSIST_DIRECTORY=/home/user/app/chroma_data
+ENV PYTHONUNBUFFERED=1 \
+    EMBEDDING_BACKEND=onnx \
+    CHROMA_PERSIST_DIRECTORY=/app/chroma_data \
+    PORT=8000
 
-WORKDIR /home/user/app
+WORKDIR /app
 
-COPY --chown=user requirements.txt .
-RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+# Uses lightweight ONNX all-MiniLM-L6-v2 (~120 MB RAM) instead of PyTorch so it fits in 512 MB Render Free Tier
+COPY requirements-render.txt .
+RUN pip install --no-cache-dir -r requirements-render.txt
 
-# Pre-cache embedding model into image for fast startup
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+# Pre-download ONNX all-MiniLM-L6-v2 model at build time with retries
+RUN python -c "import time; from chromadb.utils.embedding_functions import DefaultEmbeddingFunction; \
+for i in range(3): \
+    try: \
+        ef = DefaultEmbeddingFunction(); ef(['warmup']); break; \
+    except Exception as e: \
+        print('Retry', i, e); time.sleep(2)"
 
-COPY --chown=user app ./app
-RUN mkdir -p /home/user/app/chroma_data
+COPY app ./app
+RUN mkdir -p /app/chroma_data
 
-EXPOSE 7860
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -12,10 +12,12 @@ public class RestClientConfig {
     @Bean
     public RestClient aiRestClient(AppProperties appProperties) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setConnectTimeout(Duration.ofSeconds(15));
         factory.setReadTimeout(Duration.ofSeconds(appProperties.getAi().getTimeoutSeconds()));
+        String serviceUrl = appProperties.getAi().getServiceUrl();
+        String normalizedBaseUrl = serviceUrl != null ? serviceUrl.trim().replaceAll("/+$", "") : "";
         return RestClient.builder()
-            .baseUrl(appProperties.getAi().getServiceUrl())
+            .baseUrl(normalizedBaseUrl)
             .requestFactory(factory)
             .build();
     }

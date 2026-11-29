@@ -37,7 +37,7 @@ app:
   ai:
     service-url: ${AI_SERVICE_URL:http://localhost:8000}
     service-secret: ${AI_SERVICE_SECRET:dev-internal-ai-secret-change-me}
-    timeout-seconds: ${AI_TIMEOUT_SECONDS:60}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:90}
   seed-enabled: ${SEED_DATA_ENABLED:true}
 
 management:

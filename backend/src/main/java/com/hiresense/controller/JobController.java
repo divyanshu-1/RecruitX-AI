@@ -7,6 +7,7 @@ import com.hiresense.dto.job.JobStatusUpdateRequest;
 import com.hiresense.entity.EmploymentType;
 import com.hiresense.entity.Role;
 import com.hiresense.security.UserPrincipal;
+import com.hiresense.service.AiClientService;
 import com.hiresense.service.JobService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -19,9 +20,11 @@ import org.springframework.web.bind.annotation.*;
 public class JobController {
 
     private final JobService jobService;
+    private final AiClientService aiClientService;
 
-    public JobController(JobService jobService) {
+    public JobController(JobService jobService, AiClientService aiClientService) {
         this.jobService = jobService;
+        this.aiClientService = aiClientService;
     }
 
     @GetMapping("/jobs")
@@ -35,6 +38,7 @@ public class JobController {
         @RequestParam(defaultValue = "12") int size,
         @AuthenticationPrincipal UserPrincipal principal
     ) {
+        aiClientService.warmUpAsync();
         Long candidateId = (principal != null && principal.getRole() == Role.CANDIDATE) ? principal.getId() : null;
         return ResponseEntity.ok(
             jobService.searchPublicJobs(q, location, skill, employmentType, maxExperience, page, size, candidateId)

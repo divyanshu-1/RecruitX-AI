@@ -41,7 +41,7 @@ public class AppProperties {
     public static class Ai {
         private String serviceUrl = "http://localhost:8000";
         private String serviceSecret = "dev-internal-ai-secret-change-me";
-        private int timeoutSeconds = 60;
+        private int timeoutSeconds = 90;
 
         public String getServiceUrl() { return serviceUrl; }
         public void setServiceUrl(String serviceUrl) { this.serviceUrl = serviceUrl; }

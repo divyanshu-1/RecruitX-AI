@@ -36,8 +36,13 @@ export function extractApiError(err, fallback = 'Something went wrong. Please tr
     const firstMsg = Object.values(data.fieldErrors)[0]
     if (firstMsg) return firstMsg
   }
-  if (data?.message) return data.message
-  if (err.code === 'ECONNABORTED') return 'Request timed out. Please try again.'
+  if (data?.message) {
+    if (/<!doctype\s+html|<html/i.test(data.message)) {
+      return 'AI service is waking up on Render. Please wait a few seconds and try again.'
+    }
+    return data.message
+  }
+  if (err.code === 'ECONNABORTED') return 'Request timed out while waking up the AI service. Please retry.'
   if (err.message === 'Network Error') return 'Unable to connect to backend server.'
   return fallback
 }
@@ -71,13 +76,14 @@ export const resumesApi = {
     if (parentResumeId) formData.append('parentResumeId', parentResumeId)
     return api.post('/resumes/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
     }).then((r) => r.data)
   },
   myResumes: () => api.get('/resumes/my').then((r) => r.data),
   getById: (id) => api.get(`/resumes/${id}`).then((r) => r.data),
   downloadBlob: (id) => api.get(`/resumes/${id}/download`, { responseType: 'blob' }).then((r) => r.data),
   delete: (id) => api.delete(`/resumes/${id}`).then((r) => r.data),
-  analyze: (payload) => api.post('/resumes/analyze', payload).then((r) => r.data),
+  analyze: (payload) => api.post('/resumes/analyze', payload, { timeout: 120000 }).then((r) => r.data),
   myAnalyses: () => api.get('/resumes/analyses/my').then((r) => r.data),
   getAnalysis: (id) => api.get(`/resumes/analysis/${id}`).then((r) => r.data),
 }
@@ -90,7 +96,7 @@ export const applicationsApi = {
   hrApplicantDetail: (applicationId) => api.get(`/hr/applications/${applicationId}`).then((r) => r.data),
   hrUpdateStatus: (applicationId, payload) => api.patch(`/hr/applications/${applicationId}/status`, payload).then((r) => r.data),
   hrAnalyzeApplicant: (applicationId, forceRefresh = false) =>
-    api.post(`/hr/applications/${applicationId}/analyze`, null, { params: { forceRefresh } }).then((r) => r.data),
+    api.post(`/hr/applications/${applicationId}/analyze`, null, { params: { forceRefresh }, timeout: 120000 }).then((r) => r.data),
 }
 
 export const dashboardApi = {

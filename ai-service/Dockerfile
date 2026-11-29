@@ -15,13 +15,8 @@ WORKDIR /app
 COPY requirements-render.txt .
 RUN pip install --no-cache-dir -r requirements-render.txt
 
-# Pre-download ONNX all-MiniLM-L6-v2 model at build time with retries
-RUN python -c "import time; from chromadb.utils.embedding_functions import DefaultEmbeddingFunction; \
-for i in range(3): \
-    try: \
-        ef = DefaultEmbeddingFunction(); ef(['warmup']); break; \
-    except Exception as e: \
-        print('Retry', i, e); time.sleep(2)"
+# Pre-download ONNX all-MiniLM-L6-v2 model at build time
+RUN python -c "from chromadb.utils.embedding_functions import DefaultEmbeddingFunction; DefaultEmbeddingFunction()(['warmup'])"
 
 COPY app ./app
 RUN mkdir -p /app/chroma_data
